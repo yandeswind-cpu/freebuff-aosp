@@ -1,0 +1,82 @@
+# AOSP build workflow for freebuff_marvin.
+# Manual trigger only (workflow_dispatch) to avoid accidental paid-runner usage.
+#
+# Disk requirements:
+#   - Full AOSP sync needs ~120 GB source + ~100 GB build output = ~250 GB total.
+#   - Standard public runner (ubuntu-latest) has ~90 GB free -> NOT enough.
+#   - Use a GitHub larger runner with >= 300 GB disk (8-core+) for a real build.
+#     Larger runners require a Team or Enterprise Cloud plan (paid).
+name: AOSP build (freebuff_marvin)
+
+on:
+  workflow_dispatch:
+    inputs:
+      aosp_branch:
+        description: "AOSP branch/tag to sync"
+        default: "android-14.0.0_r21"
+        required: false
+
+jobs:
+  build:
+    # Change to a larger runner label for a real build, e.g.:
+    #   runs-on: ubuntu-latest-8-cores
+    # or a custom larger-runner label with >= 300 GB disk.
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install repo tool
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync AOSP source
+        run: |
+          set -e
+          mkdir -p "$HOME/aosp" && cd "$HOME/aosp"
+          repo init -u https://android.googlesource.com/platform/manifest \
+            -b "${{ github.event.inputs.aosp_branch }}" --depth=1
+          repo sync -c --no-tags --no-clone-bundle -j4
+          df -h /
+
+      - name: Apply device tree and vendor overlay
+        run: |
+          set -e
+          cd "$HOME/aosp"
+          mkdir -p device/freebuff vendor/freebuff
+          cp -r "$GITHUB_WORKSPACE/device/freebuff/marvin" device/freebuff/
+          cp -r "$GITHUB_WORKSPACE/vendor/freebuff/marvin" vendor/freebuff/
+
+      - name: Build freebuff_marvin
+        run: |
+          set -e
+          cd "$HOME/aosp"
+          source build/envsetup.sh
+          lunch freebuff_marvin-userdebug
+          m -j4
+
+      - name: Upload build images
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: freebuff_marvin-images
+          path: |
+            /home/runner/aosp/out/target/product/marvin/*.img
+            /home/runner/aosp/out/target/product/marvin/*.zip
+          if-no-files-found: warn
