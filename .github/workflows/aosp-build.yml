@@ -3,7 +3,8 @@
 #
 # Disk requirements:
 #   - Full AOSP sync needs ~120 GB source + ~100 GB build output = ~250 GB total.
-#   - Standard public runner (ubuntu-latest) has ~90 GB free -> NOT enough.
+#   - Partial clone (--clone-filter=blob:none) reduces on-disk source by ~30-50%.
+#   - Standard public runner (ubuntu-latest) has ~90 GB free -> still not enough for full build.
 #   - Use a GitHub larger runner with >= 300 GB disk (8-core+) for a real build.
 #     Larger runners require a Team or Enterprise Cloud plan (paid).
 name: AOSP build (freebuff_marvin)
@@ -46,13 +47,13 @@ jobs:
           chmod a+x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Sync AOSP source
+      - name: Sync AOSP source (partial clone)
         run: |
           set -e
           mkdir -p "$HOME/aosp" && cd "$HOME/aosp"
           repo init -u https://android.googlesource.com/platform/manifest \
-            -b "${{ github.event.inputs.aosp_branch }}" --depth=1
-          repo sync -c --no-tags --no-clone-bundle -j4
+            -b "${{ github.event.inputs.aosp_branch }}" --depth=1 --partial-clone
+          repo sync -c --no-tags --no-clone-bundle --clone-filter=blob:none -j4
           df -h /
 
       - name: Apply device tree and vendor overlay
